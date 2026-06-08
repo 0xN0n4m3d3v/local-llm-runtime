@@ -1,0 +1,22 @@
+# Build artifacts that may appear if someone runs `cargo build` from inside
+# the vendored crate directory. Normally `cargo build` from ena-chat uses
+# the main `target/` at the repo root, but keep this as a safety net.
+/target/
+**/target/
+
+# Cargo registry breadcrumbs — leftovers from when the sources were
+# unpacked from the crates.io tarball. Not needed for path-dep usage
+# and add noise to git status. Removed via the vendor-refresh script
+# (see README.md) when rebasing onto a new upstream release.
+.cargo-ok
+.cargo_vcs_info.json
+
+# Local lockfiles inside individual vendored crates. Cargo uses the
+# workspace root Cargo.lock (ena-chat/Cargo.lock) when compiling these
+# as path deps, so the per-crate Cargo.lock here is dead weight.
+Cargo.lock
+
+# CMake out-of-source build directories if someone tries to build
+# llama.cpp standalone for debugging.
+llama-cpp-sys-2/llama.cpp/build/
+llama-cpp-sys-2/llama.cpp/build-*/

@@ -1,0 +1,32 @@
+# Rust Cargo outputs
+/target/
+/build/
+/dist/
+**/*.rs.bk
+
+# Compiled Binaries
+**/*.exe
+**/*.dll
+**/*.so
+**/*.dylib
+**/*.lib
+**/*.a
+**/*.pdb
+**/*.exp
+
+# IDEs & Editor configs
+/.vscode/
+/.idea/
+/.vs/
+*.suo
+*.user
+*.userosscache
+*.sln
+*.vcxproj
+*.filters
+
+# OS temporary files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store

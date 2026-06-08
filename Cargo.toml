@@ -1,0 +1,105 @@
+# local-llm-runtime — Rust cdylib for in-process LLM inference, called from Go via FFI.
+#
+# This crate vendors a forked llama.cpp (with Qwen3.5 hybrid SSM+attention
+# patches, see vendor/llama-cpp-rs/FORK_NOTES.md) and exposes a small,
+# stable C ABI that Grinhaven's Go side loads through purego.
+#
+# The Rust source under src/llm/ is host-agnostic Ollama-compatible
+# runtime code with persona/cartridge hooks removed. Grinhaven injects
+# its own system prompt via the FFI.
+#
+# Build (Windows, NVIDIA):
+#   cargo build --release --features gpu-cuda,nvml
+# Build (Apple Silicon):
+#   cargo build --release --features gpu-metal
+# Build (cross-vendor GPU):
+#   cargo build --release --features gpu-vulkan
+# Build (Intel GPU, native oneAPI/SYCL):
+#   cargo build --release --features gpu-sycl
+# Build (CPU only):
+#   cargo build --release
+#
+# Output: target/release/local_llm_runtime.dll (Windows) /
+# liblocal_llm_runtime.so (Linux) / liblocal_llm_runtime.dylib (macOS).
+# Place next to Grinhaven.exe under a backend-tagged filename.
+[package]
+name = "local-llm-runtime"
+version = "0.1.0"
+edition = "2021"
+description = "In-process LLM inference + hardware balancer for Grinhaven (Go side calls via FFI)"
+license = "CC0-1.0"
+
+[lib]
+name = "local_llm_runtime"
+# `cdylib` produces local_llm_runtime.dll / liblocal_llm_runtime.so /
+# liblocal_llm_runtime.dylib so Go
+# can dlopen() it via purego with no toolchain on the user's machine.
+# `staticlib` is added so a future build profile can statically link the
+# whole stack into Grinhaven.exe via cgo if we ever want a single binary.
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sysinfo = "0.38"
+tokio = { version = "1", features = ["fs", "io-util", "rt-multi-thread", "sync", "macros"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tracing = "0.1"
+log = "0.4"
+reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls", "json"] }
+futures = "0.3"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4"] }
+parking_lot = "0.12"
+dirs = "5"
+raw-cpuid = "11"
+nvml-wrapper = { version = "0.12.1", optional = true }
+
+# In-process llama.cpp FFI. Optional so a CPU-only / no-CMake build of
+# local-llm-runtime can compile to an "engine disabled" stub. Default = on.
+llama-cpp-2 = { version = "0.1", default-features = false, optional = true }
+llama-cpp-sys-2 = { version = "0.1", optional = true }
+encoding_rs = { version = "0.8", optional = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.58", features = [
+    "Win32_System_Power",
+    "Win32_System_SystemInformation",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Foundation",
+] }
+
+[features]
+default = ["ollama-inference"]
+# Direct NVML binding for in-process VRAM detection (no nvidia-smi spawn).
+# Off by default; enable it for production NVIDIA builds.
+nvml = ["dep:nvml-wrapper"]
+# In-process llama.cpp inference. Disabling drops model load/generate to
+# an "engine disabled" stub.
+ollama-inference = ["dep:llama-cpp-2", "dep:llama-cpp-sys-2", "dep:encoding_rs"]
+# Build llama.cpp + ggml as shared libs next to local_llm_runtime.dll instead of
+# linking them statically. Useful for hot-swapping during C++ work on
+# the vendored llama.cpp tree.
+llama-dynamic = ["ollama-inference", "llama-cpp-2/dynamic-link"]
+# GPU acceleration. Pick at most one.
+gpu-cuda = ["ollama-inference", "llama-cpp-2/cuda"]
+gpu-metal = ["ollama-inference", "llama-cpp-2/metal"]
+gpu-sycl = ["ollama-inference", "llama-cpp-2/sycl"]
+gpu-sycl-f16 = ["gpu-sycl", "llama-cpp-2/sycl-f16"]
+gpu-vulkan = ["ollama-inference", "llama-cpp-2/vulkan"]
+gpu-rocm = ["ollama-inference", "llama-cpp-2/rocm"]
+
+# Redirect every consumer of llama-cpp-2 / llama-cpp-sys-2 in the
+# dependency graph to the vendored fork (with our Qwen3.5 patches).
+# Stock crates.io versions don't have those C++ patches.
+[patch.crates-io]
+llama-cpp-2 = { path = "vendor/llama-cpp-rs/llama-cpp-2" }
+llama-cpp-sys-2 = { path = "vendor/llama-cpp-rs/llama-cpp-sys-2" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"
